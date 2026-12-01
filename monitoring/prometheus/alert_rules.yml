@@ -1,0 +1,75 @@
+groups:
+  # ---------------- System level ----------------
+  - name: credit-api-system
+    rules:
+      - alert: CreditAPIDown
+        expr: up{job="credit-api"} == 0
+        for: 1m
+        labels: {severity: critical, layer: system}
+        annotations:
+          summary: "Credit API is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }} for more than 1 minute."
+
+      - alert: CreditAPIHighErrorRate
+        expr: |
+          sum(rate(http_requests_total{job="credit-api", status="5xx"}[5m]))
+            / clamp_min(sum(rate(http_requests_total{job="credit-api"}[5m])), 1e-9) > 0.05
+        for: 2m
+        labels: {severity: critical, layer: system}
+        annotations:
+          summary: "5xx error rate above 5%"
+          description: "Error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: CreditAPIHighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{job="credit-api", handler=~"/predict.*|/explain"}[5m]))
+          ) > 0.5
+        for: 2m
+        labels: {severity: warning, layer: system}
+        annotations:
+          summary: "p95 latency above 500 ms"
+          description: "p95 latency is {{ $value | humanizeDuration }} (SLO: 500 ms)."
+
+      - alert: CreditModelNotLoaded
+        expr: credit_model_loaded == 0
+        for: 1m
+        labels: {severity: critical, layer: system}
+        annotations:
+          summary: "API is running without a model"
+          description: "Run the training job and call POST /model/reload."
+
+  # ---------------- Model level ----------------
+  - name: credit-model
+    rules:
+      - alert: CreditFeatureDrift
+        expr: max by (feature) (abs(credit_feature_drift_zscore)) > 1
+        for: 5m
+        labels: {severity: warning, layer: model}
+        annotations:
+          summary: "Input drift on {{ $labels.feature }}"
+          description: >-
+            Rolling mean of {{ $labels.feature }} has moved {{ $value | printf "%.2f" }} training
+            standard deviations away from the training mean. Consider retraining.
+
+      - alert: CreditPredictionDistributionShift
+        expr: |
+          histogram_quantile(0.5, sum by (le) (rate(credit_default_probability_bucket[15m]))) > 0.6
+        for: 10m
+        labels: {severity: warning, layer: model}
+        annotations:
+          summary: "Median predicted default probability above 0.6"
+          description: "The population being scored looks much riskier than the training data."
+
+  # ---------------- Business level ----------------
+  - name: credit-business
+    rules:
+      - alert: CreditHighRejectionRate
+        expr: |
+          sum(rate(credit_predictions_total{decision="reject"}[15m]))
+            / clamp_min(sum(rate(credit_predictions_total[15m])), 1e-9) > 0.8
+        for: 5m
+        labels: {severity: warning, layer: business}
+        annotations:
+          summary: "More than 80% of applications rejected"
+          description: "Rejection rate is {{ $value | humanizePercentage }} - check for drift or a bad model release."

@@ -1,0 +1,116 @@
+# Central configuration for the Credit Risk ML system.
+# Every value here can be read by training, tests and the API, so the
+# whole team works from one source of truth.
+
+project:
+  name: credit-risk
+  random_state: 42
+
+data:
+  # source: "openml"     -> downloads German Credit (OpenML id 31, "credit-g")
+  # source: "csv"        -> reads data.raw_path
+  # source: "statlog"    -> original UCI file (coded A11, A12...) from a GitHub mirror,
+  #                          decoded to the same schema (fallback if OpenML is down)
+  # source: "synthetic"  -> generates a schema-identical fake dataset (offline/CI)
+  source: openml
+  openml_id: 31
+  statlog_url: https://raw.githubusercontent.com/jbrownlee/Datasets/master/german.csv
+  raw_path: data/raw/german_credit.csv
+  processed_dir: data/processed
+  target: class            # "good" / "bad" in the raw data
+  positive_label: bad      # we predict probability of DEFAULT (bad)
+  test_size: 0.2
+  val_size: 0.2            # fraction of the remaining train set
+  synthetic_rows: 2000
+
+features:
+  numeric:
+    - duration
+    - credit_amount
+    - installment_commitment
+    - residence_since
+    - age
+    - existing_credits
+    - num_dependents
+  categorical:
+    - checking_status
+    - credit_history
+    - purpose
+    - savings_status
+    - employment
+    - other_parties
+    - property_magnitude
+    - other_payment_plans
+    - housing
+    - job
+    - own_telephone
+  engineered:
+    - monthly_payment        # credit_amount / duration
+    - credit_to_age          # credit_amount / age
+    - log_credit_amount      # log1p(credit_amount), reduces skew for linear models
+  # Responsible-AI decision: protected attributes are NOT used as model inputs.
+  # They are kept only for fairness auditing.
+  excluded_from_model:
+    - personal_status        # encodes sex + marital status
+    - foreign_worker
+
+fairness:
+  sensitive_features:
+    - sex                    # derived from personal_status
+    - age_group              # derived from age (<25 / >=25)
+  # Quality gates used by tests/model and CI, per sensitive feature.
+  # Rationale (see docs/responsible_ai.md):
+  #  - sex: strict, the model must not treat men and women differently.
+  #  - age_group (<25 vs >=25): looser, because age is a legitimate (and legally
+  #    permitted, with justification) risk factor, and the <25 group has only
+  #    ~35 rows in the test split, so its metrics are noisy.
+  gates:
+    sex:
+      max_demographic_parity_difference: 0.10
+      max_equalized_odds_difference: 0.20
+    age_group:
+      max_demographic_parity_difference: 0.30
+      max_equalized_odds_difference: 0.35
+
+model:
+  # Chosen after comparing all three over 4 random splits of the real data
+  # (lowest business cost, highest ROC-AUC, passes fairness gates).
+  type: random_forest        # random_forest | xgboost | logistic_regression
+  params:
+    xgboost:
+      n_estimators: 300
+      max_depth: 4
+      learning_rate: 0.05
+      subsample: 0.8
+      colsample_bytree: 0.8
+      min_child_weight: 2
+      eval_metric: logloss
+    logistic_regression:
+      C: 1.0
+      max_iter: 1000
+      class_weight: balanced
+    random_forest:
+      n_estimators: 300
+      max_depth: 8
+      class_weight: balanced
+  # Business cost matrix from the original Statlog dataset:
+  # approving a bad applicant (FN) costs 5x rejecting a good one (FP).
+  cost_false_negative: 5
+  cost_false_positive: 1
+
+validation:
+  # Model quality gates (tests/model + CI).
+  min_roc_auc: 0.70
+  min_recall_bad: 0.60
+
+artifacts:
+  model_dir: models
+  model_file: model.joblib
+  metadata_file: metadata.json
+  reports_dir: reports
+
+mlflow:
+  experiment_name: credit-risk
+  registered_model_name: credit-risk-classifier
+  # Overridden by env MLFLOW_TRACKING_URI (e.g. http://mlflow:5000 in docker-compose)
+  tracking_uri: sqlite:///mlflow.db

@@ -1,0 +1,806 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Credit Risk Assessment API",
+    "description": "Scores loan applications with a probability of default, returns an approve/reject decision using a cost-optimal threshold, and explains each decision with SHAP.\n\n**Responsible AI:** `personal_status` (sex) and `foreign_worker` are accepted for auditing but are never used as model inputs.",
+    "contact": {
+      "name": "DDM501 Team"
+    },
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/metrics": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Metrics",
+        "description": "Endpoint that serves Prometheus metrics.",
+        "operationId": "metrics_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Root",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Root  Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/model/info": {
+      "get": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Model Info",
+        "operationId": "model_info_model_info_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Model Info Model Info Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/model/reload": {
+      "post": {
+        "tags": [
+          "ops"
+        ],
+        "summary": "Reload Model",
+        "description": "Hot-reload the model from disk (after retraining). Protected if ADMIN_TOKEN is set.",
+        "operationId": "reload_model_model_reload_post",
+        "parameters": [
+          {
+            "name": "x-admin-token",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Reload Model Model Reload Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/predict": {
+      "post": {
+        "tags": [
+          "prediction"
+        ],
+        "summary": "Predict",
+        "operationId": "predict_predict_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Applicant"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/predict/batch": {
+      "post": {
+        "tags": [
+          "prediction"
+        ],
+        "summary": "Predict Batch",
+        "operationId": "predict_batch_predict_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/explain": {
+      "post": {
+        "tags": [
+          "explainability"
+        ],
+        "summary": "Explain",
+        "description": "Prediction plus the top-k features that drove it.\n\n`shap_value` is in model-output units (probability for random forest,\nlog-odds for XGBoost); positive values push towards default.",
+        "operationId": "explain_explain_post",
+        "parameters": [
+          {
+            "name": "top_k",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 5,
+              "title": "Top K"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Applicant"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplanationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Applicant": {
+        "properties": {
+          "checking_status": {
+            "type": "string",
+            "enum": [
+              "<0",
+              "0<=X<200",
+              ">=200",
+              "no checking"
+            ],
+            "title": "Checking Status"
+          },
+          "duration": {
+            "type": "integer",
+            "maximum": 120.0,
+            "minimum": 1.0,
+            "title": "Duration",
+            "description": "Loan duration in months"
+          },
+          "credit_history": {
+            "type": "string",
+            "enum": [
+              "no credits/all paid",
+              "all paid",
+              "existing paid",
+              "delayed previously",
+              "critical/other existing credit"
+            ],
+            "title": "Credit History"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "new car",
+              "used car",
+              "furniture/equipment",
+              "radio/tv",
+              "domestic appliance",
+              "repairs",
+              "education",
+              "vacation",
+              "retraining",
+              "business",
+              "other"
+            ],
+            "title": "Purpose"
+          },
+          "credit_amount": {
+            "type": "number",
+            "maximum": 100000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Credit Amount",
+            "description": "Requested amount (DM)"
+          },
+          "savings_status": {
+            "type": "string",
+            "enum": [
+              "<100",
+              "100<=X<500",
+              "500<=X<1000",
+              ">=1000",
+              "no known savings"
+            ],
+            "title": "Savings Status"
+          },
+          "employment": {
+            "type": "string",
+            "enum": [
+              "unemployed",
+              "<1",
+              "1<=X<4",
+              "4<=X<7",
+              ">=7"
+            ],
+            "title": "Employment"
+          },
+          "installment_commitment": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Installment Commitment",
+            "description": "Installment rate, % of income (1-4)"
+          },
+          "personal_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "male div/sep",
+                  "female div/dep/mar",
+                  "male single",
+                  "male mar/wid",
+                  "female single"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal Status",
+            "description": "Audit only - NOT used by the model"
+          },
+          "other_parties": {
+            "type": "string",
+            "enum": [
+              "none",
+              "co applicant",
+              "guarantor"
+            ],
+            "title": "Other Parties"
+          },
+          "residence_since": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 1.0,
+            "title": "Residence Since"
+          },
+          "property_magnitude": {
+            "type": "string",
+            "enum": [
+              "real estate",
+              "life insurance",
+              "car",
+              "no known property"
+            ],
+            "title": "Property Magnitude"
+          },
+          "age": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 18.0,
+            "title": "Age"
+          },
+          "other_payment_plans": {
+            "type": "string",
+            "enum": [
+              "bank",
+              "stores",
+              "none"
+            ],
+            "title": "Other Payment Plans"
+          },
+          "housing": {
+            "type": "string",
+            "enum": [
+              "rent",
+              "own",
+              "for free"
+            ],
+            "title": "Housing"
+          },
+          "existing_credits": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Existing Credits"
+          },
+          "job": {
+            "type": "string",
+            "enum": [
+              "unemp/unskilled non res",
+              "unskilled resident",
+              "skilled",
+              "high qualif/self emp/mgmt"
+            ],
+            "title": "Job"
+          },
+          "num_dependents": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Num Dependents"
+          },
+          "own_telephone": {
+            "type": "string",
+            "enum": [
+              "none",
+              "yes"
+            ],
+            "title": "Own Telephone"
+          },
+          "foreign_worker": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "yes",
+                  "no"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Foreign Worker",
+            "description": "Audit only - NOT used by the model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checking_status",
+          "duration",
+          "credit_history",
+          "purpose",
+          "credit_amount",
+          "savings_status",
+          "employment",
+          "installment_commitment",
+          "other_parties",
+          "residence_since",
+          "property_magnitude",
+          "age",
+          "other_payment_plans",
+          "housing",
+          "existing_credits",
+          "job",
+          "num_dependents",
+          "own_telephone"
+        ],
+        "title": "Applicant",
+        "description": "A loan application (German Credit schema).",
+        "example": {
+          "age": 32,
+          "checking_status": "<0",
+          "credit_amount": 3500,
+          "credit_history": "existing paid",
+          "duration": 24,
+          "employment": "1<=X<4",
+          "existing_credits": 1,
+          "foreign_worker": "yes",
+          "housing": "own",
+          "installment_commitment": 3,
+          "job": "skilled",
+          "num_dependents": 1,
+          "other_parties": "none",
+          "other_payment_plans": "none",
+          "own_telephone": "none",
+          "personal_status": "male single",
+          "property_magnitude": "car",
+          "purpose": "radio/tv",
+          "residence_since": 2,
+          "savings_status": "<100"
+        }
+      },
+      "BatchRequest": {
+        "properties": {
+          "applicants": {
+            "items": {
+              "$ref": "#/components/schemas/Applicant"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Applicants"
+          }
+        },
+        "type": "object",
+        "required": [
+          "applicants"
+        ],
+        "title": "BatchRequest"
+      },
+      "BatchResponse": {
+        "properties": {
+          "predictions": {
+            "items": {
+              "$ref": "#/components/schemas/PredictionResponse"
+            },
+            "type": "array",
+            "title": "Predictions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "predictions"
+        ],
+        "title": "BatchResponse"
+      },
+      "ExplanationResponse": {
+        "properties": {
+          "default_probability": {
+            "type": "number",
+            "title": "Default Probability",
+            "description": "Estimated probability the applicant defaults"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision"
+          },
+          "risk_level": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Risk Level"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "top_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/Reason"
+            },
+            "type": "array",
+            "title": "Top Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "default_probability",
+          "decision",
+          "risk_level",
+          "threshold",
+          "model_version",
+          "top_reasons"
+        ],
+        "title": "ExplanationResponse"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded"
+            ],
+            "title": "Status"
+          },
+          "model_loaded": {
+            "type": "boolean",
+            "title": "Model Loaded"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "model_loaded"
+        ],
+        "title": "HealthResponse"
+      },
+      "PredictionResponse": {
+        "properties": {
+          "default_probability": {
+            "type": "number",
+            "title": "Default Probability",
+            "description": "Estimated probability the applicant defaults"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Decision"
+          },
+          "risk_level": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Risk Level"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "default_probability",
+          "decision",
+          "risk_level",
+          "threshold",
+          "model_version"
+        ],
+        "title": "PredictionResponse"
+      },
+      "Reason": {
+        "properties": {
+          "feature": {
+            "type": "string",
+            "title": "Feature"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Value"
+          },
+          "shap_value": {
+            "type": "number",
+            "title": "Shap Value"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "increases_risk",
+              "decreases_risk"
+            ],
+            "title": "Direction"
+          }
+        },
+        "type": "object",
+        "required": [
+          "feature",
+          "value",
+          "shap_value",
+          "direction"
+        ],
+        "title": "Reason"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "prediction",
+      "description": "Credit scoring"
+    },
+    {
+      "name": "explainability",
+      "description": "Why did the model decide this?"
+    },
+    {
+      "name": "ops",
+      "description": "Health, model info, reload"
+    }
+  ]
+}

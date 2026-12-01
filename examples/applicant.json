@@ -1,0 +1,22 @@
+{
+  "checking_status": "<0",
+  "duration": 24,
+  "credit_history": "existing paid",
+  "purpose": "radio/tv",
+  "credit_amount": 3500,
+  "savings_status": "<100",
+  "employment": "1<=X<4",
+  "installment_commitment": 3,
+  "personal_status": "male single",
+  "other_parties": "none",
+  "residence_since": 2,
+  "property_magnitude": "car",
+  "age": 32,
+  "other_payment_plans": "none",
+  "housing": "own",
+  "existing_credits": 1,
+  "job": "skilled",
+  "num_dependents": 1,
+  "own_telephone": "none",
+  "foreign_worker": "yes"
+}

@@ -1,0 +1,174 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.12"
+  PYTHONPATH: src
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+jobs:
+  # 1 ─────────────────────────────────────────────────────────────
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - run: pip install ruff==0.17.6
+      - run: ruff check src tests scripts
+      - run: ruff format --check src tests scripts
+
+  # 2 ─────────────────────────────────────────────────────────────
+  test:
+    name: unit + data + integration + model tests (synthetic)
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Unit tests
+        run: pytest -m unit -v
+      - name: Data quality tests
+        run: pytest -m data -v
+      - name: API integration tests
+        run: pytest -m integration -v
+      - name: Model tests (synthetic model)
+        run: pytest -m model -v
+      - name: Coverage report
+        run: pytest --cov=credit_risk --cov-report=term --cov-report=xml -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+
+  # 3 ─────────────────────────────────────────────────────────────
+  train-and-validate:
+    name: train on real data + model validation gate
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Download German Credit (OpenML, fallback to UCI mirror)
+        run: python -m credit_risk.data.ingest --source openml || python -m credit_risk.data.ingest --source statlog
+      - name: Data contract on real data
+        run: pytest -m data -v
+      - name: Train
+        run: python -m credit_risk.models.train --source csv
+        env:
+          MODEL_VERSION: ci-${{ github.run_number }}-${{ github.sha }}
+      - name: Model validation gate (performance, fairness, behaviour)
+        run: pytest -m model -v
+        env:
+          MODEL_DIR: models
+      - name: Job summary
+        if: always()
+        run: |
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+          p = pathlib.Path("models/metadata.json")
+          if not p.exists():
+              print("No model produced"); raise SystemExit
+          m = json.loads(p.read_text())
+          print(f"## Model `{m['model_version']}` ({m['model_type']})")
+          print("| metric | value |\n|---|---|")
+          for k in ["roc_auc", "pr_auc", "recall_bad", "precision_bad", "business_cost", "approval_rate", "threshold"]:
+              print(f"| {k} | {m['metrics'][k]:.3f} |")
+          print("\n### Fairness")
+          print("| feature | demographic parity diff | equalized odds diff |\n|---|---|---|")
+          for f, r in m["fairness"].items():
+              print(f"| {f} | {r['demographic_parity_difference']:.3f} | {r['equalized_odds_difference']:.3f} |")
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model
+          path: |
+            models/
+            reports/
+            mlflow.db
+
+  # 4 ─────────────────────────────────────────────────────────────
+  docker:
+    name: build images + smoke test the stack
+    needs: train-and-validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: model
+      - name: Validate compose file
+        run: docker compose config -q
+      - name: Build images
+        run: docker compose build api mlflow
+      - name: Start API + monitoring
+        run: docker compose up -d api prometheus alertmanager grafana
+      - name: Wait for API
+        run: |
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:8000/health && exit 0
+            sleep 2
+          done
+          docker compose logs api; exit 1
+      - name: Smoke test
+        run: |
+          curl -fs http://localhost:8000/health | grep '"model_loaded":true'
+          curl -fs -X POST http://localhost:8000/predict \
+            -H 'Content-Type: application/json' -d @examples/applicant.json
+          curl -fs http://localhost:8000/metrics | grep credit_predictions_total
+          sleep 20
+          curl -fs 'http://localhost:9090/api/v1/targets' | grep '"health":"up"'
+          curl -fs http://localhost:3000/api/health
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - run: docker compose down -v
+        if: always()
+
+  # 5 ─────────────────────────────────────────────────────────────
+  publish:
+    name: push image to GHCR (main only)
+    needs: docker
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Lowercase repo name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/credit-risk-api" >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}

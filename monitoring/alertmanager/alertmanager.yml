@@ -1,0 +1,27 @@
+# Routes alerts by severity. Replace the webhook / add Slack or e-mail receivers
+# for a real deployment (see docs/user_guide.md#alerting).
+route:
+  receiver: default
+  group_by: [alertname, severity]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: critical
+
+receivers:
+  - name: default
+    # Example: a Discord/Slack-compatible webhook or any HTTP endpoint
+    # webhook_configs:
+    #   - url: http://your-webhook:5001/alert
+  - name: critical
+    # slack_configs:
+    #   - api_url: https://hooks.slack.com/services/XXX/YYY/ZZZ
+    #     channel: "#credit-risk-alerts"
+    #     send_resolved: true
+
+inhibit_rules:
+  - source_matchers: [alertname="CreditAPIDown"]
+    target_matchers: [layer="system"]
+    equal: [job]

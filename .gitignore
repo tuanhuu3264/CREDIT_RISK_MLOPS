@@ -1,0 +1,76 @@
+# =====================================================================
+#  Credit Risk MLOps - files that must never reach Git
+# =====================================================================
+
+# ---------- Data (Kaggle licence: no redistribution; contains personal data) ----------
+# Ignore every file under data/, but keep the folder structure via .gitkeep.
+# Covers raw/ (zip + extracted CSVs), inbox/, archive/, rejected/, interim/,
+# processed/ and manifests/ from the ingest/ETL design (ARCHITECTURE §3.3).
+data/**
+!data/**/
+!data/**/.gitkeep
+
+# Any stray copy of the dataset outside data/
+*.csv.gz
+home-credit-default-risk*.zip
+application_train.csv
+application_test.csv
+bureau*.csv
+previous_application.csv
+installments_payments.csv
+POS_CASH_balance.csv
+credit_card_balance.csv
+
+# ---------- Model & training artifacts (rebuilt by `make train`) ----------
+models/*
+!models/.gitkeep
+reports/*
+!reports/.gitkeep
+mlruns/
+mlartifacts/
+mlflow.db
+
+# ---------- EDA ----------
+# Cached copies of the raw tables (hundreds of MB). figures/ and outputs/ hold
+# aggregates only and ARE committed.
+eda/.cache/
+.ipynb_checkpoints/
+
+# ---------- Secrets ----------
+.env
+.env.*
+!.env.example
+kaggle.json
+.kaggle/
+*.pem
+*.key
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.python-version
+
+# ---------- Tests & tooling ----------
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# ---------- IDE & OS ----------
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
